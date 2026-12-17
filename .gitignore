@@ -30,3 +30,10 @@ pnpm-debug.log*
 # Local test artifacts
 .playwright-mcp/
 home-1280.png
+
+# Python runtime / local state
+backend/.venv312/
+__pycache__/
+*.pyc
+.pytest_cache/
+.cyphenquial/

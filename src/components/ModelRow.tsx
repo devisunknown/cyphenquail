@@ -10,17 +10,17 @@ export function ModelRow() {
 
   return (
     <section aria-labelledby="installed-models-heading">
-      <div className="mb-1.5 flex items-baseline justify-between gap-3 px-1">
+      <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
         <h2
           id="installed-models-heading"
-          className="text-[12px] font-bold tracking-[-0.01em] text-ink"
+          className="text-[10.5px] font-extrabold uppercase tracking-[0.13em] text-ink-muted"
         >
-          Installed Models
+          Models on this machine
         </h2>
         <button
           type="button"
           onClick={() => navigate("/models")}
-          className="rounded-full px-1 text-[10px] font-semibold text-ink-faint transition hover:text-ink"
+          className="rounded-full px-1 text-[10.5px] font-bold text-ink-faint transition hover:text-ink"
         >
           View all
         </button>
@@ -31,7 +31,7 @@ export function ModelRow() {
           ? Array.from({ length: 5 }).map((_, index) => (
               <div
                 key={index}
-                className="h-[88px] w-[110px] shrink-0 animate-pulse rounded-[12px] border border-line bg-subtle"
+                className="h-[74px] w-[136px] shrink-0 animate-pulse rounded-2xl border border-line bg-surface/60"
                 aria-hidden="true"
               />
             ))
@@ -45,25 +45,30 @@ export function ModelRow() {
                   aria-pressed={active}
                   title={`${model.name} — ${formatBytes(model.sizeBytes)}`}
                   className={cn(
-                    "group relative flex h-[88px] w-[110px] shrink-0 flex-col justify-center gap-1.5 rounded-[12px] border px-3 text-left transition duration-200",
+                    "group relative flex h-[74px] w-[136px] shrink-0 flex-col justify-center gap-1 rounded-2xl border px-3 text-left transition duration-200",
                     active
-                      ? "border-ink/45 bg-subtle"
-                      : "border-line bg-surface hover:border-line-strong hover:bg-subtle",
+                      ? "border-peach/70 bg-surface shadow-card"
+                      : "border-line bg-surface/70 hover:border-line-strong hover:bg-surface",
                   )}
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] bg-subtle text-ink-muted">
-                      <Cpu size={10} strokeWidth={2.2} />
+                    <span
+                      className={cn(
+                        "grid h-[20px] w-[20px] shrink-0 place-items-center rounded-md",
+                        active ? "bg-peach-soft text-ink" : "bg-subtle text-ink-muted",
+                      )}
+                    >
+                      <Cpu size={11} strokeWidth={2.2} />
                     </span>
-                    <span className="truncate text-[11px] font-bold text-ink">
+                    <span className="truncate text-[11.5px] font-bold text-ink">
                       {model.name}
                     </span>
                   </span>
-                  <span className="truncate pl-[24px] text-[9px] font-medium text-ink-faint">
+                  <span className="truncate pl-[26px] text-[9.5px] font-semibold text-ink-faint">
                     {formatBytes(model.sizeBytes)} · {model.parameterSize}
                   </span>
                   {active ? (
-                    <span className="absolute right-2 top-2 grid h-[14px] w-[14px] place-items-center rounded-full bg-solid text-solid-ink">
+                    <span className="absolute right-2 top-2 grid h-[15px] w-[15px] place-items-center rounded-full bg-solid text-solid-ink">
                       <Check size={8} strokeWidth={3.4} />
                     </span>
                   ) : null}
@@ -74,12 +79,12 @@ export function ModelRow() {
         <button
           type="button"
           onClick={openPullModal}
-          className="flex h-[88px] w-[110px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-[12px] border border-dashed border-line-strong bg-transparent text-ink-muted transition duration-200 hover:border-ink/35 hover:bg-subtle hover:text-ink"
+          className="flex h-[74px] w-[136px] shrink-0 items-center justify-center gap-2 rounded-2xl border border-dashed border-line-strong bg-transparent text-ink-muted transition duration-200 hover:border-peach-deep/50 hover:bg-surface/70 hover:text-ink"
         >
           <span className="grid h-[22px] w-[22px] place-items-center rounded-full border border-line bg-surface">
             <Plus size={12} strokeWidth={2.4} />
           </span>
-          <span className="text-[10px] font-semibold leading-none">Pull model</span>
+          <span className="text-[10.5px] font-bold leading-none">Pull model</span>
         </button>
       </div>
     </section>

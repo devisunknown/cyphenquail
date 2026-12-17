@@ -8,23 +8,23 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "../lib/app-context";
-import { pullModel, type PullProgress } from "../lib/api";
 import { formatBytes } from "../lib/format";
 
 const SUGGESTIONS = ["llama3.2:1b", "qwen3:8b", "gemma3:1b"];
 
-type Phase = "idle" | "pulling" | "done" | "error";
-
 export function PullModelModal() {
-  const { pullModalOpen, closePullModal, addPulledModel } = useApp();
+  const {
+    pullModalOpen,
+    closePullModal,
+    openPullModal,
+    pull,
+    startPull,
+    cancelPull,
+    dismissPull,
+  } = useApp();
   const [name, setName] = useState("");
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [progress, setProgress] = useState<PullProgress | null>(null);
-  const [error, setError] = useState("");
-
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const controllerRef = useRef<AbortController | null>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -33,53 +33,41 @@ export function PullModelModal() {
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    setName("");
-    setPhase("idle");
-    setProgress(null);
-    setError("");
+    // A finished or failed pull is cleared when the dialog is reopened; an
+    // active pull keeps running and is shown again.
+    if (pull && pull.phase !== "pulling") dismissPull();
+    if (!pull || pull.phase !== "pulling") setName("");
     const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
     return () => {
       window.cancelAnimationFrame(frame);
-      controllerRef.current?.abort();
-      controllerRef.current = null;
       previouslyFocused.current?.focus();
       previouslyFocused.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pullModalOpen]);
 
   if (!pullModalOpen) return null;
 
+  const pulling = pull?.phase === "pulling";
+  const done = pull?.phase === "done";
+  const error = pull?.phase === "error" ? pull.error : "";
+  const progress = pull?.progress ?? null;
+  const percent = progress?.percent ?? 0;
+
   const close = () => {
-    controllerRef.current?.abort();
+    // Closing hides the dialog only; a running pull continues in the
+    // background and can be reopened from Settings, Models, or the composer.
     closePullModal();
   };
 
-  const startPull = async () => {
-    if (phase === "pulling") return;
+  const start = () => {
+    if (pulling) return;
     const trimmed = name.trim();
     if (!trimmed) {
-      setError("Enter a model name to pull.");
       inputRef.current?.focus();
       return;
     }
-
-    setError("");
-    setPhase("pulling");
-    const controller = new AbortController();
-    controllerRef.current = controller;
-
-    try {
-      const model = await pullModel(trimmed, setProgress, controller.signal);
-      addPulledModel(model);
-      setPhase("done");
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        setPhase("idle");
-        return;
-      }
-      setError(err instanceof Error ? err.message : "Could not pull that model.");
-      setPhase("error");
-    }
+    void startPull(trimmed);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -109,12 +97,9 @@ export function PullModelModal() {
     }
   };
 
-  const percent = progress?.percent ?? 0;
-  const pulling = phase === "pulling";
-
   return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/35 p-6 animate-fade-in-fast"
+      className="fixed inset-0 z-50 grid place-items-center bg-[#2a2119]/40 p-6 animate-fade-in-fast"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close();
       }}
@@ -126,10 +111,10 @@ export function PullModelModal() {
         aria-labelledby="pull-model-title"
         aria-describedby="pull-model-description"
         onKeyDown={onKeyDown}
-        className="relative w-full max-w-[430px] rounded-[16px] border border-line bg-surface p-5 shadow-pop animate-fade-in"
+        className="relative w-full max-w-[440px] rounded-[22px] border border-line bg-surface p-5 shadow-pop animate-fade-in"
       >
         <div className="flex items-start gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-subtle text-ink">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-peach-soft text-ink">
             <Download size={18} strokeWidth={2.2} />
           </span>
           <div className="min-w-0 flex-1">
@@ -143,9 +128,8 @@ export function PullModelModal() {
               id="pull-model-description"
               className="mt-1 text-[11.5px] font-medium leading-relaxed text-ink-muted"
             >
-              Downloads from the Ollama library straight to this machine. Large
-              models can take a while; you can close this dialog and keep using
-              the app.
+              Downloads from the Ollama library straight to this machine. Close
+              this dialog any time — the download keeps going in the background.
             </p>
           </div>
           <button
@@ -169,36 +153,36 @@ export function PullModelModal() {
             ref={inputRef}
             id="pull-model-name"
             type="text"
-            value={name}
+            value={pulling || done ? (pull?.name ?? "") : name}
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
-                void startPull();
+                start();
               }
             }}
             placeholder="e.g. llama3.2:3b"
-            disabled={pulling || phase === "done"}
-            className="h-10 min-w-0 flex-1 rounded-[8px] border border-line bg-canvas px-3 text-[12.5px] font-semibold text-ink outline-none transition placeholder:font-medium placeholder:text-ink-faint focus:border-ink/30 focus-visible:ring-2 focus-visible:ring-ink/10 disabled:opacity-60"
+            disabled={pulling || done}
+            className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-canvas px-3 text-[12.5px] font-semibold text-ink outline-none transition placeholder:font-medium placeholder:text-ink-faint focus:border-peach/70 focus-visible:ring-2 focus-visible:ring-peach/25 disabled:opacity-60"
           />
           <button
             type="button"
-            onClick={() => void startPull()}
-            disabled={pulling || phase === "done"}
-            className="flex h-10 shrink-0 items-center gap-1.5 rounded-[8px] bg-solid px-3.5 text-[11.5px] font-bold text-solid-ink transition hover:opacity-90 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45"
+            onClick={start}
+            disabled={pulling || done || !name.trim()}
+            className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-solid px-3.5 text-[11.5px] font-bold text-solid-ink transition hover:opacity-90 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45"
           >
             {pulling ? (
               <Loader2 size={13} className="animate-spin" />
-            ) : phase === "done" ? (
+            ) : done ? (
               <CheckCircle2 size={13} />
             ) : (
               <Plus size={13} strokeWidth={2.6} />
             )}
-            {pulling ? "Pulling…" : phase === "done" ? "Added" : "Pull"}
+            {pulling ? "Pulling…" : done ? "Added" : "Pull"}
           </button>
         </div>
 
-        {!pulling && phase !== "done" ? (
+        {!pulling && !done ? (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="text-[9.5px] font-semibold text-ink-faint">
               Try:
@@ -216,7 +200,7 @@ export function PullModelModal() {
           </div>
         ) : null}
 
-        {pulling || phase === "done" ? (
+        {pulling || done ? (
           <div className="mt-4" aria-live="polite" aria-busy={pulling}>
             <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold text-ink-muted">
               <span className="flex min-w-0 items-center gap-1.5">
@@ -226,7 +210,7 @@ export function PullModelModal() {
                   <CheckCircle2 size={12} className="shrink-0 text-good" />
                 )}
                 <span className="truncate">
-                  {phase === "done"
+                  {done
                     ? "Model added — ready to chat"
                     : (progress?.status ?? "Preparing download")}
                 </span>
@@ -243,18 +227,18 @@ export function PullModelModal() {
               aria-label="Model download progress"
             >
               <div
-                className="h-full rounded-full bg-solid transition-[width] duration-200 ease-smooth"
+                className="h-full rounded-full bg-gradient-to-r from-peach to-peach-deep transition-[width] duration-200 ease-smooth"
                 style={{ width: `${Math.max(percent, 2)}%` }}
               />
             </div>
 
-            <div className="mt-1.5 flex justify-between text-[9.5px] font-semibold text-ink-faint">
+            <div className="mt-1.5 flex justify-between gap-2 text-[9.5px] font-semibold text-ink-faint">
               <span>
-                {progress
+                {progress && progress.totalBytes > 0
                   ? `${formatBytes(progress.completedBytes)} of ${formatBytes(progress.totalBytes)}`
                   : "Contacting registry…"}
               </span>
-              <span>{pulling ? "You can close this dialog" : "Done"}</span>
+              <span>{pulling ? "Keeps running if you close this" : "Done"}</span>
             </div>
           </div>
         ) : null}
@@ -265,23 +249,60 @@ export function PullModelModal() {
           </p>
         ) : null}
 
-        <div className="mt-4 flex items-center justify-end gap-2">
-          {phase === "done" ? (
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+          {pulling ? (
+            <>
+              <button
+                type="button"
+                onClick={close}
+                className="h-9 rounded-full border border-line bg-surface px-4 text-[11.5px] font-bold text-ink-muted transition hover:bg-subtle hover:text-ink"
+              >
+                Run in background
+              </button>
+              <button
+                type="button"
+                onClick={cancelPull}
+                className="h-9 rounded-full border border-bad/25 bg-bad/10 px-4 text-[11.5px] font-bold text-bad transition hover:bg-bad/15 active:scale-[0.98]"
+              >
+                Cancel pull
+              </button>
+            </>
+          ) : done ? (
             <button
               type="button"
-              onClick={close}
+              onClick={() => {
+                dismissPull();
+                closePullModal();
+              }}
               className="h-9 rounded-full bg-solid px-4 text-[11.5px] font-bold text-solid-ink transition hover:opacity-90 active:scale-[0.98]"
             >
               Done
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={close}
-              className="h-9 rounded-full border border-line bg-surface px-4 text-[11.5px] font-bold text-ink-muted transition hover:bg-subtle hover:text-ink"
-            >
-              Cancel
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  dismissPull();
+                  close();
+                }}
+                className="h-9 rounded-full border border-line bg-surface px-4 text-[11.5px] font-bold text-ink-muted transition hover:bg-subtle hover:text-ink"
+              >
+                Close
+              </button>
+              {error ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissPull();
+                    openPullModal();
+                  }}
+                  className="h-9 rounded-full bg-solid px-4 text-[11.5px] font-bold text-solid-ink transition hover:opacity-90"
+                >
+                  Try again
+                </button>
+              ) : null}
+            </>
           )}
         </div>
       </div>

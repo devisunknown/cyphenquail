@@ -10,14 +10,20 @@ import {
 } from "react";
 import {
   getOllamaStatus,
+  getRuntimeInfo,
+  listApprovals,
   listModels,
+  pullModel,
   searchWeb,
   streamChat,
   webContextMessage,
   type ApiMessage,
+  type ApprovalRecord,
   type ChatMessage,
   type OllamaModel,
   type OllamaStatus,
+  type PullProgress,
+  type RuntimeInfo,
 } from "./api";
 import { DEFAULT_PRESET, getPreset, type PresetId } from "./presets";
 import { titleFromMessage, uid } from "./format";
@@ -38,6 +44,20 @@ export interface Chat {
   messages: ChatMessage[];
 }
 
+export interface MemoryItem {
+  id: string;
+  content: string;
+  source: string;
+  createdAt: number;
+}
+
+export interface PullState {
+  name: string;
+  phase: "pulling" | "done" | "error";
+  progress: PullProgress | null;
+  error: string;
+}
+
 interface AppContextValue {
   /* Models */
   models: OllamaModel[];
@@ -53,12 +73,24 @@ interface AppContextValue {
   setSimulateOffline: (value: boolean) => void;
   refreshStatus: () => Promise<void>;
 
+  /* Runtime */
+  runtimeInfo: RuntimeInfo | null;
+  runtimeError: string | null;
+  runtimeLoading: boolean;
+  refreshRuntime: () => Promise<void>;
+  pendingApprovals: ApprovalRecord[];
+  refreshApprovals: () => Promise<void>;
+
   /* Chats */
   chats: Chat[];
   activeChat: Chat | null;
   activeChatId: string | null;
   activePreset: PresetId;
   setActivePreset: (preset: PresetId) => void;
+  defaultPreset: PresetId;
+  setDefaultPreset: (preset: PresetId) => void;
+  streamResponses: boolean;
+  setStreamResponses: (value: boolean) => void;
   isGenerating: boolean;
   generatingChatId: string | null;
   newChat: () => void;
@@ -68,15 +100,32 @@ interface AppContextValue {
   sendMessage: (content: string) => Promise<void>;
   stopGeneration: () => void;
 
+  /* Memory */
+  memories: MemoryItem[];
+  addMemory: (content: string) => void;
+  deleteMemory: (id: string) => void;
+
+  /* Composer draft (used by quick-start cards) */
+  draftPrompt: string;
+  setDraftPrompt: (value: string) => void;
+
   /* Web search (Firecrawl) */
   webSearchEnabled: boolean;
   setWebSearchEnabled: (value: boolean) => void;
   firecrawlKey: string;
   setFirecrawlKey: (value: string) => void;
 
+  /* Model pulls (survive closing the modal) */
+  pull: PullState | null;
+  startPull: (name: string) => Promise<void>;
+  cancelPull: () => void;
+  dismissPull: () => void;
+
   /* Global UI */
   searchQuery: string;
   setSearchQuery: (value: string) => void;
+  searchFocusTick: number;
+  requestSearchFocus: () => void;
   pullModalOpen: boolean;
   openPullModal: () => void;
   closePullModal: () => void;
@@ -91,14 +140,10 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 const WEB_SEARCH_KEY = "cyphenquial.webSearch";
 const FIRECRAWL_KEY_STORE = "cyphenquial.firecrawlKey";
-
-function readStoredFlag(key: string): boolean {
-  try {
-    return window.localStorage.getItem(key) === "true";
-  } catch {
-    return false;
-  }
-}
+const ACTIVE_MODEL_KEY = "cyphenquial.activeModel";
+const DEFAULT_PRESET_KEY = "cyphenquial.defaultPreset";
+const STREAM_KEY = "cyphenquial.streamResponses";
+const MEMORIES_KEY = "cyphenquial.memories";
 
 function readStoredValue(key: string): string {
   try {
@@ -116,6 +161,61 @@ function storeValue(key: string, value: string): void {
   }
 }
 
+function readStoredFlag(key: string, fallback: boolean): boolean {
+  const raw = readStoredValue(key);
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  return fallback;
+}
+
+function readStoredPreset(): PresetId {
+  const raw = readStoredValue(DEFAULT_PRESET_KEY);
+  return raw === "chat" ||
+    raw === "tasks" ||
+    raw === "design" ||
+    raw === "code" ||
+    raw === "research" ||
+    raw === "writing"
+    ? raw
+    : DEFAULT_PRESET;
+}
+
+function readStoredMemories(): MemoryItem[] {
+  const raw = readStoredValue(MEMORIES_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is MemoryItem =>
+          Boolean(item) &&
+          typeof item.id === "string" &&
+          typeof item.content === "string" &&
+          typeof item.createdAt === "number",
+      )
+      .map((item) => ({
+        id: item.id,
+        content: item.content,
+        source: typeof item.source === "string" ? item.source : "Manual",
+        createdAt: item.createdAt,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function memorySystemPrompt(memories: MemoryItem[]): string {
+  const lines = memories
+    .slice(0, 24)
+    .map((memory) => `- ${memory.content.replace(/\s+/g, " ").trim()}`)
+    .join("\n");
+  return [
+    "The user keeps a small local notebook of facts and preferences about themselves. Use it when relevant, never invent entries, and do not repeat it unprompted.",
+    lines,
+  ].join("\n");
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [models, setModels] = useState<OllamaModel[]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
@@ -125,17 +225,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [statusLoading, setStatusLoading] = useState(true);
   const [simulateOffline, setSimulateOffline] = useState(false);
 
+  const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [runtimeLoading, setRuntimeLoading] = useState(true);
+  const [pendingApprovals, setPendingApprovals] = useState<ApprovalRecord[]>([]);
+
   const [chats, setChats] = useState<Chat[]>([]);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
-  const [activePreset, setActivePreset] = useState<PresetId>(DEFAULT_PRESET);
+  const [defaultPreset, setDefaultPresetState] = useState<PresetId>(() =>
+    readStoredPreset(),
+  );
+  const [activePreset, setActivePresetState] = useState<PresetId>(() =>
+    readStoredPreset(),
+  );
+  const [streamResponses, setStreamResponsesState] = useState(() =>
+    readStoredFlag(STREAM_KEY, true),
+  );
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatingChatId, setGeneratingChatId] = useState<string | null>(null);
 
+  const [memories, setMemories] = useState<MemoryItem[]>(() =>
+    readStoredMemories(),
+  );
+
+  const [draftPrompt, setDraftPrompt] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchFocusTick, setSearchFocusTick] = useState(0);
   const [pullModalOpen, setPullModalOpen] = useState(false);
 
+  const [pull, setPull] = useState<PullState | null>(null);
+  const pullAbortRef = useRef<AbortController | null>(null);
+
   const [webSearchEnabled, setWebSearchEnabled] = useState(() =>
-    readStoredFlag(WEB_SEARCH_KEY),
+    readStoredFlag(WEB_SEARCH_KEY, false),
   );
   const [firecrawlKey, setFirecrawlKey] = useState(() =>
     readStoredValue(FIRECRAWL_KEY_STORE),
@@ -148,6 +270,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     storeValue(FIRECRAWL_KEY_STORE, firecrawlKey);
   }, [firecrawlKey]);
+
+  useEffect(() => {
+    storeValue(STREAM_KEY, String(streamResponses));
+  }, [streamResponses]);
+
+  useEffect(() => {
+    storeValue(MEMORIES_KEY, JSON.stringify(memories));
+  }, [memories]);
 
   const [theme, setTheme] = useState<ThemeMode>(() => getStoredTheme());
   const [systemDark, setSystemDark] = useState(() => systemPrefersDark());
@@ -164,9 +294,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const loaded = await listModels();
         if (cancelled) return;
         setModels(loaded);
+        const stored = readStoredValue(ACTIVE_MODEL_KEY);
         setActiveModel(
           (current) =>
             current ??
+            loaded.find((model) => model.name === stored) ??
             loaded.find((model) => model.name === "qwen3:4b") ??
             loaded[0] ??
             null,
@@ -209,6 +341,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void refreshStatus();
   }, [refreshStatus]);
 
+  const refreshRuntime = useCallback(async () => {
+    setRuntimeLoading(true);
+    try {
+      const info = await getRuntimeInfo();
+      setRuntimeInfo(info);
+      setRuntimeError(null);
+    } catch (error) {
+      setRuntimeError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRuntimeLoading(false);
+    }
+  }, []);
+
+  const refreshApprovals = useCallback(async () => {
+    try {
+      const pending = await listApprovals({ status: "pending" });
+      setPendingApprovals(pending);
+    } catch {
+      /* backend offline — keep last known list */
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshRuntime();
+    void refreshApprovals();
+    const timer = window.setInterval(() => {
+      void refreshApprovals();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [refreshRuntime, refreshApprovals]);
+
   const activeChat = useMemo(
     () => chats.find((chat) => chat.id === activeChatId) ?? null,
     [chats, activeChatId],
@@ -217,7 +380,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setActiveModelName = useCallback(
     (name: string) => {
       const model = models.find((entry) => entry.name === name);
-      if (model) setActiveModel(model);
+      if (model) {
+        setActiveModel(model);
+        storeValue(ACTIVE_MODEL_KEY, model.name);
+      }
     },
     [models],
   );
@@ -227,20 +393,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
       prev.some((entry) => entry.name === model.name) ? prev : [...prev, model],
     );
     setActiveModel(model);
+    storeValue(ACTIVE_MODEL_KEY, model.name);
+  }, []);
+
+  const setActivePreset = useCallback(
+    (preset: PresetId) => {
+      setActivePresetState(preset);
+      // Apply the chosen preset to the open chat as well, so follow-up
+      // messages in that chat use the same system prompt.
+      if (activeChatId) {
+        setChats((prev) =>
+          prev.map((chat) =>
+            chat.id === activeChatId ? { ...chat, presetId: preset } : chat,
+          ),
+        );
+      }
+    },
+    [activeChatId],
+  );
+
+  const setDefaultPreset = useCallback((preset: PresetId) => {
+    setDefaultPresetState(preset);
+    storeValue(DEFAULT_PRESET_KEY, preset);
+  }, []);
+
+  const setStreamResponses = useCallback((value: boolean) => {
+    setStreamResponsesState(value);
   }, []);
 
   const newChat = useCallback(() => {
     abortRef.current?.abort();
     setActiveChatId(null);
-    setActivePreset(DEFAULT_PRESET);
-  }, []);
+    setActivePresetState(defaultPreset);
+  }, [defaultPreset]);
 
   const openChat = useCallback(
     (id: string) => {
       abortRef.current?.abort();
       setActiveChatId(id);
       const chat = chats.find((entry) => entry.id === id);
-      if (chat) setActivePreset(chat.presetId);
+      if (chat) setActivePresetState(chat.presetId);
     },
     [chats],
   );
@@ -256,12 +448,91 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setActiveChatId(null);
   }, []);
 
+  const addMemory = useCallback((content: string) => {
+    const text = content.trim();
+    if (!text) return;
+    setMemories((prev) => [
+      { id: uid(), content: text, source: "Manual", createdAt: Date.now() },
+      ...prev,
+    ]);
+  }, []);
+
+  const deleteMemory = useCallback((id: string) => {
+    setMemories((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const startPull = useCallback(
+    async (name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      if (pullAbortRef.current) return; // a pull is already running
+      const controller = new AbortController();
+      pullAbortRef.current = controller;
+      setPull({
+        name: trimmed,
+        phase: "pulling",
+        progress: { status: "Starting", percent: 0, completedBytes: 0, totalBytes: 0 },
+        error: "",
+      });
+      try {
+        const model = await pullModel(
+          trimmed,
+          (progress) => {
+            setPull((current) =>
+              current && current.name === trimmed
+                ? { ...current, progress }
+                : current,
+            );
+          },
+          controller.signal,
+        );
+        addPulledModel(model);
+        setPull({
+          name: trimmed,
+          phase: "done",
+          progress: { status: "Success", percent: 100, completedBytes: 0, totalBytes: 0 },
+          error: "",
+        });
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          setPull(null);
+        } else {
+          setPull({
+            name: trimmed,
+            phase: "error",
+            progress: null,
+            error:
+              error instanceof Error ? error.message : "Could not pull that model.",
+          });
+        }
+      } finally {
+        if (pullAbortRef.current === controller) pullAbortRef.current = null;
+      }
+    },
+    [addPulledModel],
+  );
+
+  const cancelPull = useCallback(() => {
+    pullAbortRef.current?.abort();
+    pullAbortRef.current = null;
+    setPull(null);
+  }, []);
+
+  const dismissPull = useCallback(() => {
+    // Only clears finished/failed pull state; an active pull keeps running in
+    // the background and stays visible when the dialog is reopened.
+    if (pullAbortRef.current) return;
+    setPull(null);
+  }, []);
+
   const sendMessage = useCallback(
     async (content: string) => {
       const text = content.trim();
       if (!text || isGenerating) return;
+      // Never send with an implicit fallback model: the user must pick one.
+      if (!activeModel) return;
 
-      const modelName = activeModel?.name ?? "qwen3:4b";
+      const modelName = activeModel.name;
       const preset = getPreset(activePreset);
       const now = Date.now();
 
@@ -330,6 +601,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         { role: "system", content: preset.systemPrompt },
       ];
 
+      if (memories.length > 0) {
+        apiMessages.push({
+          role: "system",
+          content: memorySystemPrompt(memories),
+        });
+      }
+
       // Web search (Firecrawl): pull live results into the context first.
       if (webSearchEnabled) {
         try {
@@ -345,8 +623,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             });
           }
         } catch (error) {
-          // Search is best-effort; surface the reason inside the reply instead
-          // of silently answering without context.
+          // Search is best-effort; tell the model why no context was added.
           const detail =
             error instanceof DOMException && error.name === "AbortError"
               ? null
@@ -392,6 +669,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             chat.id === chatId
               ? {
                   ...chat,
+                  updatedAt: Date.now(),
                   messages: chat.messages.map((message) =>
                     message.id === assistantMessage.id
                       ? { ...message, content: message.content + token }
@@ -404,29 +682,61 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
 
       let markedThinking = false;
+      let buffered = "";
+      let bufferedFlushed = false;
+      const flushBuffer = () => {
+        if (bufferedFlushed) return;
+        bufferedFlushed = true;
+        if (buffered) {
+          appendToken(buffered);
+          buffered = "";
+        }
+      };
+
       try {
+        if (!streamResponses) {
+          markedThinking = true;
+          patchMessage({ thinking: true });
+        }
         for await (const event of streamChat(apiMessages, modelName, {
           signal: controller.signal,
           presetId: activePreset,
           temperature: 0.7,
         })) {
           if (event.type === "thinking") {
-            if (!markedThinking) {
+            if (streamResponses && !markedThinking) {
               markedThinking = true;
               patchMessage({ thinking: true });
             }
-          } else {
+          } else if (streamResponses) {
             if (markedThinking) {
               markedThinking = false;
               patchMessage({ thinking: false });
             }
             appendToken(event.text);
+          } else {
+            // "Stream responses" is off: hold tokens and reveal the reply
+            // once the model has finished.
+            buffered += event.text;
+          }
+        }
+        if (!streamResponses) {
+          flushBuffer();
+          if (markedThinking) {
+            markedThinking = false;
+            patchMessage({ thinking: false });
           }
         }
       } catch (error) {
         const aborted =
-          error instanceof DOMException && error.name === "AbortError";
+          controller.signal.aborted ||
+          (error instanceof DOMException && error.name === "AbortError");
+        if (!streamResponses) flushBuffer();
         if (!aborted) {
+          const detail =
+            error instanceof Error && error.message
+              ? error.message
+              : "The local model stopped responding.";
           setChats((prev) =>
             prev.map((chat) =>
               chat.id === chatId
@@ -436,10 +746,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
                       message.id === assistantMessage.id
                         ? {
                             ...message,
+                            thinking: false,
                             error: true,
-                            content:
-                              message.content ||
-                              "The local model stopped responding. Check that Ollama is running and try again.",
+                            content: message.content || detail,
                           }
                         : message,
                     ),
@@ -447,14 +756,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 : chat,
             ),
           );
+        } else {
+          patchMessage({ thinking: false });
         }
       } finally {
         setIsGenerating(false);
         setGeneratingChatId(null);
-        abortRef.current = null;
+        if (abortRef.current === controller) abortRef.current = null;
       }
     },
-    [activeChat, activeModel, activePreset, isGenerating, webSearchEnabled, firecrawlKey],
+    [
+      activeChat,
+      activeModel,
+      activePreset,
+      isGenerating,
+      webSearchEnabled,
+      firecrawlKey,
+      memories,
+      streamResponses,
+    ],
   );
 
   const stopGeneration = useCallback(() => {
@@ -490,11 +810,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     simulateOffline,
     setSimulateOffline,
     refreshStatus,
+    runtimeInfo,
+    runtimeError,
+    runtimeLoading,
+    refreshRuntime,
+    pendingApprovals,
+    refreshApprovals,
     chats,
     activeChat,
     activeChatId,
     activePreset,
     setActivePreset,
+    defaultPreset,
+    setDefaultPreset,
+    streamResponses,
+    setStreamResponses,
     isGenerating,
     generatingChatId,
     newChat,
@@ -503,12 +833,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     clearChats,
     sendMessage,
     stopGeneration,
+    memories,
+    addMemory,
+    deleteMemory,
+    draftPrompt,
+    setDraftPrompt,
     webSearchEnabled,
     setWebSearchEnabled,
     firecrawlKey,
     setFirecrawlKey,
+    pull,
+    startPull,
+    cancelPull,
+    dismissPull,
     searchQuery,
     setSearchQuery,
+    searchFocusTick,
+    requestSearchFocus: () => setSearchFocusTick((tick) => tick + 1),
     pullModalOpen,
     openPullModal: () => setPullModalOpen(true),
     closePullModal: () => setPullModalOpen(false),

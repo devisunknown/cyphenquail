@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, TriangleAlert } from "lucide-react";
 import type { Chat } from "../lib/app-context";
 import type { ChatMessage } from "../lib/api";
+import { getPreset } from "../lib/presets";
 import { cn } from "../lib/format";
 import { LogoMark } from "./LogoMark";
 
@@ -11,7 +12,7 @@ function TypingDots() {
       {[0, 1, 2].map((index) => (
         <span
           key={index}
-          className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink/35"
+          className="h-1.5 w-1.5 animate-bounce rounded-full bg-peach-deep/70"
           style={{ animationDelay: `${index * 130}ms`, animationDuration: "900ms" }}
         />
       ))}
@@ -30,15 +31,6 @@ function ThinkingIndicator() {
       <span className="text-[12px] font-bold italic text-ink-muted">Thinking</span>
       <TypingDots />
     </span>
-  );
-}
-
-function AssistantAvatar() {
-  return (
-    <LogoMark
-      decorative
-      className="mt-4 h-[24px] w-[24px] shrink-0 rounded-[6px]"
-    />
   );
 }
 
@@ -81,7 +73,7 @@ function MessageRow({
   if (message.role === "user") {
     return (
       <div className="flex justify-end animate-fade-in">
-        <div className="max-w-[78%] whitespace-pre-wrap break-words rounded-[14px] rounded-br-[5px] bg-solid px-4 py-2.5 text-[13px] font-medium leading-[1.62] text-solid-ink">
+        <div className="max-w-[78%] whitespace-pre-wrap break-words rounded-[18px] rounded-br-[6px] bg-solid px-4 py-2.5 text-[13.5px] font-medium leading-[1.62] text-solid-ink shadow-[0_8px_20px_-14px_rgba(42,37,33,0.6)]">
           {message.content}
         </div>
       </div>
@@ -89,27 +81,45 @@ function MessageRow({
   }
 
   // Some models leak reasoning tags into stored content; never render them.
-  const content = message.content.replace(/<\/?think>/g, "");
+  const content = message.content
+    .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "")
+    .replace(/<\/?think(?:ing)?>/gi, "")
+    .replace(/^\s+/, "");
   const empty = !content;
   const isThinking = streaming && Boolean(message.thinking) && empty;
 
   return (
-    <div className="group flex gap-2.5 animate-fade-in">
-      <AssistantAvatar />
+    <div className="group flex gap-3 animate-fade-in">
+      <LogoMark decorative className="mt-0.5 h-[26px] w-[26px] shrink-0 rounded-[8px]" />
       <div className="min-w-0 flex-1">
-        <div className="mb-1 flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink-faint">
+        <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink-faint">
           <span>{message.model ?? "Local model"}</span>
           <span aria-hidden="true" className="text-ink-faint/50">
             ·
           </span>
+          <span>{message.preset ? getPreset(message.preset).label : "Chat"}</span>
+          <span aria-hidden="true" className="text-ink-faint/50">
+            ·
+          </span>
           <span>Local</span>
+          {message.error ? (
+            <>
+              <span aria-hidden="true" className="text-ink-faint/50">
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1 text-bad">
+                <TriangleAlert size={10} strokeWidth={2.4} />
+                Error
+              </span>
+            </>
+          ) : null}
         </div>
         <div
           className={cn(
-            "w-fit max-w-full whitespace-pre-wrap break-words rounded-[14px] rounded-tl-[5px] border px-4 py-3 text-[13px] font-medium leading-[1.68]",
+            "w-fit max-w-full whitespace-pre-wrap break-words rounded-[18px] rounded-tl-[6px] border px-4 py-3 text-[13.5px] font-medium leading-[1.68]",
             message.error
-              ? "border-bad/25 bg-bad/10 text-ink"
-              : "border-line bg-surface text-ink",
+              ? "border-bad/30 bg-bad/[0.07] text-ink"
+              : "border-line bg-surface text-ink shadow-[0_10px_28px_-22px_rgba(96,64,42,0.4)]",
           )}
         >
           {empty && isThinking ? (
@@ -124,7 +134,7 @@ function MessageRow({
           {streaming && !empty ? (
             <span
               aria-hidden="true"
-              className="ml-0.5 inline-block h-[13px] w-[2px] translate-y-[2px] animate-caret rounded-full bg-ink/55"
+              className="ml-0.5 inline-block h-[13px] w-[2px] translate-y-[2px] animate-caret rounded-full bg-peach-deep"
             />
           ) : null}
         </div>
@@ -163,7 +173,7 @@ export function ChatView({
       <p role="status" className="sr-only">
         {isGenerating ? "Generating response" : ""}
       </p>
-      <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 px-1 pb-4 pt-3">
+      <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 px-1 pb-5 pt-4">
         {visibleMessages.map((message) =>
           message.role === "assistant" ? (
             <MessageRow

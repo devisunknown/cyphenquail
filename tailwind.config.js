@@ -6,6 +6,8 @@ export default {
     extend: {
       colors: {
         canvas: "rgb(var(--canvas) / <alpha-value>)",
+        "canvas-warm": "rgb(var(--canvas-warm) / <alpha-value>)",
+        rail: "rgb(var(--rail) / <alpha-value>)",
         surface: "rgb(var(--surface) / <alpha-value>)",
         elevated: "rgb(var(--elevated) / <alpha-value>)",
         subtle: "rgb(var(--subtle) / <alpha-value>)",
@@ -19,9 +21,14 @@ export default {
         },
         solid: "rgb(var(--solid) / <alpha-value>)",
         "solid-ink": "rgb(var(--solid-ink) / <alpha-value>)",
-        good: "#16a34a",
-        bad: "#dc2626",
-        warn: "#d97706",
+        peach: {
+          DEFAULT: "rgb(var(--peach) / <alpha-value>)",
+          soft: "rgb(var(--peach-soft) / <alpha-value>)",
+          deep: "rgb(var(--peach-deep) / <alpha-value>)",
+        },
+        good: "rgb(var(--good) / <alpha-value>)",
+        bad: "rgb(var(--bad) / <alpha-value>)",
+        warn: "rgb(var(--warn) / <alpha-value>)",
       },
       fontFamily: {
         sans: [
@@ -33,22 +40,33 @@ export default {
           "Segoe UI",
           "sans-serif",
         ],
+        display: [
+          "ui-serif",
+          "Iowan Old Style",
+          "Palatino Linotype",
+          "Palatino",
+          "Georgia",
+          "Cambria",
+          "Times New Roman",
+          "serif",
+        ],
       },
       borderRadius: {
-        card: "14px",
-        panel: "16px",
-        tile: "12px",
+        card: "16px",
+        panel: "20px",
+        tile: "14px",
         pill: "999px",
       },
       boxShadow: {
         glass: "none",
-        soft: "none",
-        lift: "none",
+        soft: "var(--shadow-card)",
+        lift: "var(--shadow-card)",
         dark: "none",
         glow: "none",
         input: "none",
         bubble: "none",
         pop: "var(--shadow-pop)",
+        card: "var(--shadow-card)",
       },
       keyframes: {
         "fade-in": {

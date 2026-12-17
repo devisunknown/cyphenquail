@@ -1,76 +1,131 @@
-import { useNavigate } from "react-router";
-import { History, Moon, Plus, Search, Settings, Sun } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { Bot, MessageSquare, Moon, Search, Sun, Wrench } from "lucide-react";
 import { useApp } from "../lib/app-context";
+import { cn } from "../lib/format";
 import { IconButton } from "./IconButton";
+
+const TITLES: Array<{ match: (path: string) => boolean; title: string; sub: string }> = [
+  { match: (p) => p === "/", title: "Home", sub: "Chat" },
+  { match: (p) => p.startsWith("/chats"), title: "Chats", sub: "Library" },
+  { match: (p) => p.startsWith("/projects"), title: "Projects", sub: "Workspace" },
+  { match: (p) => p.startsWith("/tasks"), title: "Tasks", sub: "Agent runs" },
+  { match: (p) => p.startsWith("/agents"), title: "Agents", sub: "Runtime" },
+  { match: (p) => p.startsWith("/tools"), title: "Tools", sub: "Runtime" },
+  { match: (p) => p.startsWith("/models"), title: "Models", sub: "Ollama" },
+  { match: (p) => p.startsWith("/memory"), title: "Memory", sub: "Local notes" },
+  { match: (p) => p.startsWith("/settings"), title: "Settings", sub: "Preferences" },
+];
+
+const MODES = [
+  { to: "/", label: "Chat", icon: MessageSquare, active: (p: string) => p === "/" || p.startsWith("/chats") },
+  { to: "/agents", label: "Agents", icon: Bot, active: (p: string) => p.startsWith("/agents") || p.startsWith("/tasks") },
+  { to: "/tools", label: "Tools", icon: Wrench, active: (p: string) => p.startsWith("/tools") },
+];
 
 export function TopBar() {
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     searchQuery,
     setSearchQuery,
-    newChat,
+    searchFocusTick,
     resolvedTheme,
     setTheme,
+    runtimeInfo,
   } = useApp();
+  const searchRef = useRef<HTMLInputElement>(null);
 
-  const startNewChat = () => {
-    newChat();
-    navigate("/");
-  };
+  useEffect(() => {
+    if (searchFocusTick === 0) return;
+    const input = searchRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [searchFocusTick]);
 
-  const openSearchResults = () => {
-    navigate("/chats");
-  };
+  const meta =
+    TITLES.find((entry) => entry.match(location.pathname)) ?? TITLES[0];
 
   const toggleTheme = () => {
     setTheme(resolvedTheme === "dark" ? "light" : "dark");
   };
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-canvas px-6 lg:px-8">
-      <div
-        role="search"
-        className="flex h-9 min-w-0 flex-1 items-center rounded-full border border-line bg-surface pl-3.5 pr-1 transition duration-200 focus-within:border-ink/30 focus-within:ring-2 focus-within:ring-ink/5"
-      >
-        <Search
-          size={15}
-          strokeWidth={2.1}
-          className="shrink-0 text-ink-faint"
-          aria-hidden="true"
-        />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(event) => setSearchQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") openSearchResults();
-            if (event.key === "Escape") setSearchQuery("");
-          }}
-          placeholder="Search chats"
-          aria-label="Search chats"
-          className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-[12.5px] font-semibold text-ink outline-none placeholder:font-medium placeholder:text-ink-faint"
-        />
-        {searchQuery ? (
-          <button
-            type="button"
-            onClick={() => setSearchQuery("")}
-            aria-label="Clear search"
-            className="mr-1 shrink-0 rounded-full px-1.5 py-1 text-[10px] font-bold text-ink-faint transition hover:bg-subtle hover:text-ink"
-          >
-            Clear
-          </button>
-        ) : null}
-        <button
-          type="button"
-          onClick={startNewChat}
-          className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-solid px-3 text-[11px] font-bold text-solid-ink transition duration-200 hover:opacity-90 active:scale-[0.97]"
-        >
-          <Plus size={13} strokeWidth={2.6} />
-          New chat
-        </button>
+    <header className="flex h-16 shrink-0 items-center gap-3 px-5 lg:px-8">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="text-[13px] font-extrabold tracking-[-0.01em] text-ink">
+          {meta.title}
+        </span>
+        <span className="hidden h-3.5 w-px bg-line-strong sm:block" aria-hidden="true" />
+        <span className="hidden truncate text-[11.5px] font-semibold text-ink-faint sm:block">
+          {meta.sub}
+          {runtimeInfo?.workspace?.name ? ` · ${runtimeInfo.workspace.name}` : ""}
+        </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <nav
+        aria-label="Workspace modes"
+        className="mx-auto hidden items-center gap-0.5 rounded-full border border-line bg-surface/80 p-1 shadow-[0_1px_2px_rgba(96,64,42,0.05)] backdrop-blur-sm md:flex"
+      >
+        {MODES.map((mode) => {
+          const Icon = mode.icon;
+          const active = mode.active(location.pathname);
+          return (
+            <button
+              key={mode.to}
+              type="button"
+              onClick={() => navigate(mode.to)}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "flex h-7 items-center gap-1.5 rounded-full px-3.5 text-[11.5px] font-bold transition duration-200",
+                active
+                  ? "bg-solid text-solid-ink shadow-sm"
+                  : "text-ink-muted hover:bg-subtle hover:text-ink",
+              )}
+            >
+              <Icon size={12} strokeWidth={2.3} />
+              {mode.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="ml-auto flex shrink-0 items-center gap-1.5 md:ml-0">
+        <div
+          role="search"
+          className="hidden h-9 w-[190px] items-center rounded-full border border-line bg-surface/80 pl-3 pr-2 transition duration-200 focus-within:border-peach-deep/40 focus-within:bg-surface focus-within:ring-2 focus-within:ring-peach/20 lg:flex xl:w-[230px]"
+        >
+          <Search
+            size={14}
+            strokeWidth={2.1}
+            className="shrink-0 text-ink-faint"
+            aria-hidden="true"
+          />
+          <input
+            ref={searchRef}
+            type="text"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") navigate("/chats");
+              if (event.key === "Escape") setSearchQuery("");
+            }}
+            placeholder="Search chats"
+            aria-label="Search chats"
+            className="h-full min-w-0 flex-1 bg-transparent px-2 text-[11.5px] font-semibold text-ink outline-none placeholder:font-medium placeholder:text-ink-faint"
+          />
+          {searchQuery ? (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold text-ink-faint transition hover:bg-subtle hover:text-ink"
+            >
+              Clear
+            </button>
+          ) : null}
+        </div>
         <IconButton
           size="sm"
           variant="plain"
@@ -83,35 +138,6 @@ export function TopBar() {
             <Moon size={16} strokeWidth={2} />
           )}
         </IconButton>
-        <IconButton label="Chat history" size="sm" variant="plain" onClick={() => navigate("/chats")}>
-          <History size={16} strokeWidth={2} />
-        </IconButton>
-        <IconButton label="Settings" size="sm" variant="plain" onClick={() => navigate("/settings")}>
-          <Settings size={16} strokeWidth={2} />
-        </IconButton>
-
-        <button
-          type="button"
-          onClick={() => navigate("/settings")}
-          aria-label="Local profile — open settings"
-          title="Local profile"
-          className="ml-1 flex h-9 items-center gap-2 rounded-full border border-line bg-surface p-0.5 text-left transition hover:bg-subtle xl:pr-3"
-        >
-          <span
-            aria-hidden="true"
-            className="grid h-8 w-8 place-items-center rounded-full bg-subtle text-[12px] font-bold text-ink"
-          >
-            L
-          </span>
-          <span className="hidden min-w-0 flex-col xl:flex">
-            <span className="truncate text-[11px] font-bold leading-tight text-ink">
-              Local user
-            </span>
-            <span className="truncate text-[9.5px] font-medium leading-tight text-ink-faint">
-              No account
-            </span>
-          </span>
-        </button>
       </div>
     </header>
   );

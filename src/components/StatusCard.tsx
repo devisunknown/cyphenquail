@@ -34,7 +34,7 @@ export function StatusCard({ collapsed }: { collapsed: boolean }) {
   if (collapsed) {
     return (
       <div
-        className="mt-2 flex flex-col items-center gap-1.5 rounded-[10px] border border-line bg-surface px-1.5 py-2.5"
+        className="flex flex-col items-center gap-1.5 rounded-xl border border-line bg-surface px-1.5 py-2.5"
         title={`${statusLabel} · ${modelName}`}
       >
         {dot}
@@ -46,7 +46,7 @@ export function StatusCard({ collapsed }: { collapsed: boolean }) {
   }
 
   return (
-    <div className="mt-2 rounded-[10px] border border-line bg-surface p-2.5">
+    <div className="rounded-xl border border-line bg-surface p-2.5 shadow-[0_1px_2px_rgba(96,64,42,0.04)] dark:shadow-none">
       <div className="flex items-center gap-1.5">
         {dot}
         <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-ink">

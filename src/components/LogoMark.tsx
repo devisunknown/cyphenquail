@@ -2,8 +2,8 @@ import { APP_NAME } from "../lib/constants";
 import { cn } from "../lib/format";
 
 /**
- * Flat monochrome brand mark. Inverts automatically with the theme:
- * a dark square with a light "C" in light mode, and vice versa in dark mode.
+ * Warm brand mark: a dark rounded tile with the "C" arc and an apricot dot.
+ * Inverts automatically with the theme via the solid tokens.
  */
 export function LogoMark({
   className,
@@ -15,7 +15,7 @@ export function LogoMark({
   return (
     <span
       className={cn(
-        "grid shrink-0 place-items-center rounded-[7px] bg-solid text-solid-ink",
+        "grid shrink-0 place-items-center rounded-[9px] bg-solid text-solid-ink",
         className,
       )}
       role={decorative ? undefined : "img"}
@@ -25,15 +25,16 @@ export function LogoMark({
       <svg
         viewBox="0 0 24 24"
         fill="none"
-        className="h-[62%] w-[62%]"
+        className="h-[64%] w-[64%]"
         aria-hidden="true"
       >
         <path
-          d="M15.8 7.9a5.4 5.4 0 1 0 0 8.2"
+          d="M14.9 8.2a5 5 0 1 0 0 7.6"
           stroke="currentColor"
           strokeWidth="2.4"
           strokeLinecap="round"
         />
+        <circle cx="17.4" cy="12" r="1.9" fill="rgb(var(--peach))" />
       </svg>
     </span>
   );

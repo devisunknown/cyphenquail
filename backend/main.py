@@ -52,6 +52,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Agent tool runtime: /api/tools, /api/agents, /api/runs, /api/approvals, ...
+from backend.runtime.api import router as runtime_router  # noqa: E402
+
+app.include_router(runtime_router)
+
 
 class Message(BaseModel):
     role: str
@@ -76,6 +81,32 @@ class SearchRequest(BaseModel):
 
 def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload)}\n\n"
+
+
+_THINKING_CAPABLE: Dict[str, bool] = {}
+
+
+async def _model_supports_thinking(model: str) -> bool:
+    """Report whether Ollama lists the "thinking" capability for a model.
+
+    Hybrid reasoning models (e.g. qwen3) force a reasoning block into the
+    generation prompt. Sending ``think: false`` for them does not remove that
+    reasoning; it leaks into the content channel. Keeping ``think: true`` for
+    capable models routes reasoning to Ollama's separate ``thinking`` field,
+    which the SSE stream already forwards as thinking events.
+    """
+    if model in _THINKING_CAPABLE:
+        return _THINKING_CAPABLE[model]
+    supported = False
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.post(f"{OLLAMA}/api/show", json={"model": model})
+            capabilities = response.json().get("capabilities") or []
+            supported = any(str(item).lower() == "thinking" for item in capabilities)
+    except (httpx.HTTPError, ValueError):
+        supported = False
+    _THINKING_CAPABLE[model] = supported
+    return supported
 
 
 # Some models (e.g. deepseek-r1 distills) ignore the "think" flag and inline
@@ -197,7 +228,10 @@ async def chat(req: ChatRequest):
             "model": req.model,
             "messages": [m.model_dump() for m in req.messages],
             "stream": True,
-            "think": False,  # disabled: reasoning made responses too slow
+            # Route hybrid-model reasoning to Ollama's thinking channel instead
+            # of letting it leak into visible content. Non-thinking models get
+            # the flag off so Ollama does not reject the request.
+            "think": await _model_supports_thinking(req.model),
             "keep_alive": "5m",  # unload the model after 5 idle minutes
             "options": options,
         }
@@ -273,10 +307,13 @@ async def _find_model(name: str) -> Optional[dict]:
             response = await client.get(f"{OLLAMA}/api/tags")
         response.raise_for_status()
         wanted = name if ":" in name else f"{name}:latest"
-        for model in response.json().get("models", []):
-            candidate = model.get("name", "")
-            if candidate in (name, wanted) or candidate.startswith(f"{name}:"):
+        models = response.json().get("models", [])
+        # Exact tag match only: "qwen3" means "qwen3:latest" to Ollama and must
+        # never resolve to a different tag such as "qwen3:4b".
+        for model in models:
+            if model.get("name", "") in (name, wanted):
                 return model
+        return None
     except (httpx.HTTPError, ValueError):
         pass
     return None

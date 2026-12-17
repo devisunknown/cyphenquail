@@ -7,7 +7,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite",
-    "backend": "backend/.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload",
+    "backend": "backend/.venv312/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "tauri": "tauri"

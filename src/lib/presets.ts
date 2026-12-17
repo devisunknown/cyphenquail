@@ -27,7 +27,7 @@ export const PRESETS: Preset[] = [
     icon: MessageCircle,
     systemPrompt:
       "You are Cyphenquial, a helpful, concise assistant running locally on the user's machine. Answer clearly and avoid unnecessary filler.",
-    placeholder: 'Example: "Explain quantum computing in simple terms"',
+    placeholder: "How can I help you today?",
   },
   {
     id: "tasks",

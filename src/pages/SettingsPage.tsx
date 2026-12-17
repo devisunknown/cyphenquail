@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   Sun,
   Trash2,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
@@ -39,9 +40,9 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-[12px] border border-line bg-surface p-3">
-      <div className="mb-1 flex items-center gap-2 px-2 pt-1">
-        <Icon size={13} strokeWidth={2.3} className="text-ink-faint" />
+    <section className="rounded-[22px] border border-line bg-surface/85 p-2 shadow-card">
+      <div className="mb-1 flex items-center gap-2 px-2.5 pt-2">
+        <Icon size={13} strokeWidth={2.3} className="text-peach-deep" />
         <h2 className="text-[10px] font-extrabold uppercase tracking-[0.13em] text-ink-muted">
           {title}
         </h2>
@@ -61,8 +62,8 @@ function Row({
   children: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-3 rounded-[8px] px-2 py-2.5 transition hover:bg-subtle">
-      <div className="min-w-0 flex-1">
+    <div className="flex flex-wrap items-center gap-3 rounded-xl px-2.5 py-2.5 transition hover:bg-subtle/60">
+      <div className="min-w-0 flex-1 basis-[220px]">
         <p className="text-[12px] font-bold text-ink">{label}</p>
         {description ? (
           <p className="mt-0.5 text-[10.5px] font-medium leading-relaxed text-ink-muted">
@@ -82,8 +83,8 @@ export function SettingsPage() {
     refreshStatus,
     simulateOffline,
     setSimulateOffline,
-    activePreset,
-    setActivePreset,
+    defaultPreset,
+    setDefaultPreset,
     activeModel,
     chats,
     clearChats,
@@ -93,9 +94,15 @@ export function SettingsPage() {
     setWebSearchEnabled,
     firecrawlKey,
     setFirecrawlKey,
+    streamResponses,
+    setStreamResponses,
+    runtimeInfo,
+    runtimeError,
+    runtimeLoading,
+    refreshRuntime,
+    memories,
   } = useApp();
 
-  const [streamResponses, setStreamResponses] = useState(true);
   const [confirmingClear, setConfirmingClear] = useState(false);
 
   useEffect(() => {
@@ -108,18 +115,18 @@ export function SettingsPage() {
 
   return (
     <div className="h-full overflow-y-auto no-scrollbar">
-      <div className="mx-auto w-full max-w-[820px] px-1 pb-6">
+      <div className="mx-auto w-full max-w-[860px] px-1 pb-8 pt-1">
         <PageHeader
           title="Settings"
           subtitle="Preferences live on this device. No account, no sync, no telemetry — ever."
         />
 
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-3">
           <Section title="Connection" icon={Cpu}>
             <Row label="Ollama">
               <span
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border border-line bg-subtle px-2.5 py-1 text-[10px] font-bold",
+                  "inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas/70 px-2.5 py-1 text-[10px] font-bold",
                   running ? "text-good" : "text-bad",
                 )}
               >
@@ -139,14 +146,14 @@ export function SettingsPage() {
 
             <Row
               label="Backend"
-              description="Local FastAPI bridge that streams chats and model pulls from Ollama."
+              description="Local FastAPI bridge that streams chats, model pulls and agent runs."
             >
               <input
                 type="text"
                 readOnly
                 value={BACKEND_BASE_URL}
                 aria-label="Backend URL"
-                className="h-8 w-[190px] rounded-full border border-line bg-surface px-3 font-mono text-[10px] font-semibold text-ink-muted outline-none transition focus-visible:ring-2 focus-visible:ring-ink/10"
+                className="h-8 w-[210px] rounded-full border border-line bg-canvas px-3 font-mono text-[10px] font-semibold text-ink-muted outline-none"
               />
             </Row>
 
@@ -159,7 +166,7 @@ export function SettingsPage() {
                 readOnly
                 value={status?.baseUrl ?? OLLAMA_BASE_URL}
                 aria-label="Ollama base URL"
-                className="h-8 w-[190px] rounded-full border border-line bg-surface px-3 font-mono text-[10px] font-semibold text-ink-muted outline-none transition focus-visible:ring-2 focus-visible:ring-ink/10"
+                className="h-8 w-[210px] rounded-full border border-line bg-canvas px-3 font-mono text-[10px] font-semibold text-ink-muted outline-none"
               />
             </Row>
 
@@ -190,18 +197,63 @@ export function SettingsPage() {
             </Row>
           </Section>
 
+          <Section title="Agent runtime" icon={Wrench}>
+            <Row
+              label="Tool runtime"
+              description={
+                runtimeError
+                  ? `Could not reach the runtime API: ${runtimeError}`
+                  : runtimeInfo
+                    ? `${runtimeInfo.tool_count} tools · ${runtimeInfo.agents.length} agent profiles · workspace ${runtimeInfo.workspace.root}`
+                    : "Reading runtime information…"
+              }
+            >
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas/70 px-2.5 py-1 text-[10px] font-bold",
+                  runtimeError ? "text-bad" : runtimeInfo ? "text-good" : "text-ink-muted",
+                )}
+              >
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    runtimeError ? "bg-bad" : runtimeInfo ? "bg-good" : "bg-warn",
+                  )}
+                />
+                {runtimeError ? "Unavailable" : runtimeInfo ? `v${runtimeInfo.version}` : "Checking…"}
+              </span>
+            </Row>
+            <Row
+              label="Refresh runtime information"
+              description="Reload the tool catalog, agent profiles and workspace snapshot."
+            >
+              <button
+                type="button"
+                onClick={() => void refreshRuntime()}
+                className="flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[10.5px] font-bold text-ink-muted transition hover:bg-subtle hover:text-ink active:scale-95"
+              >
+                <RotateCw
+                  size={11}
+                  strokeWidth={2.4}
+                  className={cn(runtimeLoading && "animate-spin")}
+                />
+                Refresh
+              </button>
+            </Row>
+          </Section>
+
           <Section title="Chat" icon={SlidersHorizontal}>
             <Row
               label="Default preset"
-              description="Applied to new chats. You can switch it any time from the home screen."
+              description="Applied to every new chat. The preset picker in the composer changes it for the current chat."
             >
               <select
-                value={activePreset}
+                value={defaultPreset}
                 onChange={(event) =>
-                  setActivePreset(event.target.value as PresetId)
+                  setDefaultPreset(event.target.value as PresetId)
                 }
                 aria-label="Default preset"
-                className="h-8 rounded-full border border-line bg-surface pl-3 pr-6 text-[10.5px] font-bold text-ink outline-none transition hover:bg-subtle focus-visible:ring-2 focus-visible:ring-ink/10"
+                className="h-8 rounded-full border border-line bg-surface pl-3 pr-6 text-[10.5px] font-bold text-ink outline-none transition hover:bg-subtle focus-visible:ring-2 focus-visible:ring-peach/30"
               >
                 {PRESETS.map((preset) => (
                   <option key={preset.id} value={preset.id}>
@@ -213,7 +265,7 @@ export function SettingsPage() {
 
             <Row
               label="Stream responses"
-              description="Render tokens as they arrive instead of waiting for the full reply."
+              description="Render tokens as they arrive. Turn off to wait and show the full reply at once."
             >
               <Switch
                 checked={streamResponses}
@@ -241,7 +293,7 @@ export function SettingsPage() {
                 placeholder="fc-…"
                 aria-label="Firecrawl API key"
                 autoComplete="off"
-                className="h-8 w-[190px] rounded-full border border-line bg-surface px-3 font-mono text-[10px] font-semibold text-ink outline-none transition focus-visible:ring-2 focus-visible:ring-ink/10"
+                className="h-8 w-[210px] rounded-full border border-line bg-canvas px-3 font-mono text-[10px] font-semibold text-ink outline-none transition focus-visible:ring-2 focus-visible:ring-peach/25"
               />
             </Row>
 
@@ -262,7 +314,7 @@ export function SettingsPage() {
 
             <Row
               label="Web search in new messages"
-              description="Runs before each reply when the tool is enabled on the Tools page."
+              description="Same toggle as the Web chip in the composer. Runs a Firecrawl search before each reply."
             >
               <Switch
                 checked={webSearchEnabled}
@@ -275,12 +327,12 @@ export function SettingsPage() {
           <Section title="Appearance" icon={Palette}>
             <Row
               label="Theme"
-              description="Switch between a plain white canvas and a minimal dark one, or follow the system."
+              description="Warm off-white light theme or a warm charcoal dark theme, or follow the system."
             >
               <div
                 role="group"
                 aria-label="Theme"
-                className="flex items-center gap-0.5 rounded-full border border-line bg-surface p-0.5"
+                className="flex items-center gap-0.5 rounded-full border border-line bg-canvas p-0.5"
               >
                 {THEMES.map((option) => {
                   const Icon = option.icon;
@@ -310,11 +362,11 @@ export function SettingsPage() {
 
           <Section title="Privacy & data" icon={ShieldCheck}>
             <Row
-              label="Keep chats on this machine"
-              description="Conversations live in memory for this session only. Nothing is uploaded."
+              label="Local-only memory"
+              description="Chats live in memory for this session. Memory entries are stored in this browser and added to new chats."
             >
               <span className="rounded-full bg-subtle px-2.5 py-1 text-[10px] font-bold text-ink-muted">
-                {chats.length} saved
+                {memories.length} {memories.length === 1 ? "memory" : "memories"}
               </span>
             </Row>
 
@@ -341,7 +393,9 @@ export function SettingsPage() {
                 )}
               >
                 <Trash2 size={11} strokeWidth={2.3} />
-                {confirmingClear ? "Confirm clear" : "Clear chats"}
+                {confirmingClear
+                  ? "Confirm clear"
+                  : `Clear ${chats.length ? `${chats.length} ` : ""}chats`}
               </button>
             </Row>
           </Section>
